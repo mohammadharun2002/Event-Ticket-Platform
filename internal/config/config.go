@@ -15,11 +15,19 @@ const (
 	defualtWriteTimeout   = 10 * time.Second
 	defaultIdleTimeout    = 60 * time.Second
 	defaultShutdown       = 10 * time.Second
+
+	defaultDatabaseMaxOpenConnections = 25
+	defaultDatabaseMaxIdleConnections = 10
+	defaultDatabaseMaxIdleTime        = 15 * time.Minute
+	defaultDatabaseMaxLifetime        = 1 * time.Hour
+	defaultDatabaseConnectionTimeout  = 5 * time.Second
+	defaultDatabaseHealthTimeout      = 2 * time.Second
 )
 
 type Config struct {
 	AppEnvironment string
 	Server         ServerConfig
+	Database       DatabaseConfig
 }
 
 type ServerConfig struct {
@@ -28,6 +36,16 @@ type ServerConfig struct {
 	WriteTimeout    time.Duration
 	IdleTimeout     time.Duration
 	ShutdownTimeout time.Duration
+}
+
+type DatabaseConfig struct {
+	URL                string
+	MaxOpenConnections int
+	MaxIdleConnections int
+	MaxIdleTime        time.Duration
+	MaxLifeTime        time.Duration
+	ConnectionTimeout  time.Duration
+	HealthCheckTimeout time.Duration
 }
 
 func Load() (Config, error) {
@@ -60,6 +78,59 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	databaseURL, err := readRequiredString("DATABASE_URL")
+	if err != nil {
+		return Config{}, err
+	}
+
+	maxOpenConnections, err := readInt(
+		"DATABASE_MAX_OPEN_CONNECTIONS",
+		defaultDatabaseMaxOpenConnections,
+	)
+	if err != nil {
+		return Config{}, err
+	}
+
+	maxIdleConnections, err := readInt(
+		"DATABASE_MAX_IDLE_CONNECTIONS",
+		defaultDatabaseMaxIdleConnections,
+	)
+	if err != nil {
+		return Config{}, err
+	}
+
+	maxIdleTime, err := readDuration(
+		"DATABASE_MAX_IDLE_TIME",
+		defaultDatabaseMaxIdleTime,
+	)
+	if err != nil {
+		return Config{}, err
+	}
+
+	maxLifetime, err := readDuration(
+		"DATABASE_MAX_LIFETIME",
+		defaultDatabaseMaxLifetime,
+	)
+	if err != nil {
+		return Config{}, err
+	}
+
+	connectionTimeout, err := readDuration(
+		"DATABASE_CONNECTION_TIMEOUT",
+		defaultDatabaseConnectionTimeout,
+	)
+	if err != nil {
+		return Config{}, err
+	}
+
+	healthCheckTimeout, err := readDuration(
+		"DATABASE_HEALTH_CHECK_TIMEOUT",
+		defaultDatabaseHealthTimeout,
+	)
+	if err != nil {
+		return Config{}, err
+	}
+
 	cfg := Config{
 		AppEnvironment: strings.ToLower(
 			strings.TrimSpace(
@@ -75,6 +146,15 @@ func Load() (Config, error) {
 			IdleTimeout:     idleTimeout,
 			ShutdownTimeout: shutdownTimeout,
 		},
+		Database: DatabaseConfig{
+			URL:                databaseURL,
+			MaxOpenConnections: maxOpenConnections,
+			MaxIdleConnections: maxIdleConnections,
+			MaxIdleTime:        maxIdleTime,
+			MaxLifeTime:        maxLifetime,
+			ConnectionTimeout:  connectionTimeout,
+			HealthCheckTimeout: healthCheckTimeout,
+		},
 	}
 	if err := cfg.validate(); err != nil {
 		return Config{}, err
@@ -88,6 +168,58 @@ func readString(name string, defaultValue string) string {
 		return defaultValue
 	}
 	return value
+}
+
+func readRequiredString(name string) (string, error) {
+	value, exists := os.LookupEnv(name)
+
+	if !exists {
+		return "", fmt.Errorf(
+			"%s is required",
+			name,
+		)
+	}
+
+	value = strings.TrimSpace(value)
+
+	if value == "" {
+		return "", fmt.Errorf(
+			"%s cannot be empty",
+			name,
+		)
+	}
+
+	return value, nil
+}
+
+func readInt(
+	name string,
+	defaultValue int,
+) (int, error) {
+	value, exists := os.LookupEnv(name)
+	if !exists {
+		return defaultValue, nil
+	}
+
+	value = strings.TrimSpace(value)
+
+	if value == "" {
+		return 0, fmt.Errorf(
+			"%s cannot be empty",
+			name,
+		)
+	}
+
+	number, err := strconv.Atoi(value)
+	if err != nil {
+		return 0, fmt.Errorf(
+			"%s must be a valid integer: %q",
+			name,
+			value,
+		)
+	}
+
+	return number, nil
 }
 
 func readDuration(name string, defaultValue time.Duration) (time.Duration, error) {
