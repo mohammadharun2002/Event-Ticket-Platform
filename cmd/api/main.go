@@ -4,48 +4,71 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"event-ticket-platform/internal/config"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/joho/godotenv"
 )
 
 type healthResponse struct {
-	Status string `json:"status"`
+	Status      string `json:"status"`
+	Environment string `json:"environment"`
 }
 
-func healthHandler(w http.ResponseWriter, r *http.Request) {
+func healthHandler(
+	w http.ResponseWriter,
+	r *http.Request,
+	environment string,
+) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		http.Error(
+			w,
+			http.StatusText(http.StatusMethodNotAllowed),
+			http.StatusMethodNotAllowed,
+		)
 		return
 	}
 
 	response := healthResponse{
-		Status: "ok",
+		Status:      "ok",
+		Environment: environment,
 	}
 
 	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
 
 	if err := json.NewEncoder(w).Encode(response); err != nil {
-		log.Printf("failed to encode health response %v", err)
+		log.Printf("failed to encode health response: %v", err)
 	}
 }
 
 func main() {
+	if err := godotenv.Load(); err != nil {
+		log.Printf("no .env file loaded: %v", err)
+	}
+
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatalf("failed to load configuration: %v", err)
+	}
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("/health", healthHandler)
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		healthHandler(w, r, cfg.AppEnvironment)
+	})
 
 	server := &http.Server{
-		Addr:              ":8080",
-		Handler:           mux,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      10 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		Addr:         ":" + cfg.Server.Port,
+		Handler:      mux,
+		ReadTimeout:  cfg.Server.ReadTimeout,
+		WriteTimeout: cfg.Server.WriteTimeout,
+		IdleTimeout:  cfg.Server.IdleTimeout,
 	}
 
 	serverErrors := make(chan error, 1)
