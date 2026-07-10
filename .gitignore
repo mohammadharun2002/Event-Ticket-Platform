@@ -1,0 +1,15 @@
+# Build output
+bin/
+*.exe
+*.out
+
+# Environment variables
+.env
+
+# IDE files
+.vscode/
+.idea/
+
+# Operating system files
+.DS_Store
+Thumbs.db
